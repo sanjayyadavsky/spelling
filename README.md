@@ -61,3 +61,4 @@ Practice audio cache keys include the word, model, speed, and volume. The browse
 
 The application stores all user data locally and is designed for one person on one Mac. Collections are independent, and imported files are not overwritten. The library table displays at most 500 rows at a time for responsiveness; use search to find words in larger collections.
 # spelling
+# spelling
