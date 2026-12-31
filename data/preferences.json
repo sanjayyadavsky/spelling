@@ -1,0 +1,14 @@
+{
+  "accent": "en_US",
+  "voice": "en_US-lessac-medium",
+  "rate": 0.8,
+  "volume": 1.0,
+  "auto_play": true,
+  "repeat_word_twice": false,
+  "delay": 1.5,
+  "default_size": 500,
+  "order": "Sequential",
+  "mastery_sessions": 3,
+  "theme": "Light",
+  "font_size": 18
+}
