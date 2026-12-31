@@ -33,7 +33,8 @@ Open <http://localhost:8501> in your browser. To stop the local server, focus th
 
 ## Use
 
-- Import one or more `.txt`, `.csv`, or `.docx` files in **Word Library**. TXT files are read as UTF-8 and accept one word per line or words separated by spaces and commas. CSV imports require a `word` column (also accepts recognized spelling/vocabulary synonyms) and ignore optional meaning, example, and category columns. DOCX imports extract paragraph and table-cell text with `python-docx`. Before import, the app previews extracted tokens, unique count, duplicates, and likely labels or unwanted entries; you can exclude suspicious tokens. Source bytes are copied under `data/words/` without changing their content or order. Unsupported, invalid, or text-free files show an error and are not added.
+- Import one or more `.txt`, `.csv`, or `.docx` files in **Word Library**. TXT files are read as UTF-8 and accept one word per line or words separated by spaces and commas. CSV imports require a `word` column (also accepts recognized spelling/vocabulary synonyms) and ignore optional meaning, example, and category columns. DOCX imports extract paragraph and table-cell text with `python-docx`. Before import, the app previews extracted tokens, unique count, duplicates, and likely labels or unwanted entries; you can exclude suspicious tokens. The app imports every valid unique word with no fixed word-count cap and reports the number saved, duplicates skipped, and reviewed entries excluded. Source bytes are copied under `data/words/` without changing their content or order. Unsupported, invalid, or text-free files show an error and are not added.
+- There is no app-level word count or upload count cap. Streamlit enforces a 200 MB maximum per uploaded file by default (configurable with `server.maxUploadSize`); a file above the active platform limit is blocked before the app receives it.
 - **Word Library** offers two separate delete actions. Deleting a collection removes its words, sessions, answers, mistakes, and mastery records, along with its managed imported file when that file is inside `data/words/`. Deleting only an imported TXT file keeps the SQLite collection and all practice history. Both actions require confirmation; the TXT-only action refuses files referenced by another collection.
 - Practice from **Start Practice**. All Words, Unpractised Words, Previous Mistakes, Alphabetical Practice, and Custom Practice create sessions without duplicate questions. Alphabetical filters can be combined with the all, unpractised, and incorrect filters.
 - Answers are compared after trimming surrounding whitespace and ignoring case. Skips are recorded as completed questions but do not count as correct or incorrect attempts.
@@ -45,7 +46,7 @@ Open <http://localhost:8501> in your browser. To stop the local server, focus th
 - `data/spelling_history.db` is the source of truth for collections, words, sessions, answers, mistakes, and mastery.
 - `data/preferences.json` stores the interface and speech preferences.
 - `data/mistakes/mistakes.txt`, `mistakes.csv`, and `last_session_mistakes.txt` are generated exports.
-- `backups/` stores automatic SQLite snapshots. The app keeps the 20 newest snapshots and creates a snapshot before each answer and before a restore.
+- `backups/` stores automatic SQLite snapshots created before each answer and before a restore. All snapshots are retained until manually removed; available disk space is the storage limit.
 
 For a manual backup, use **Settings → Create database backup**. You can also copy the whole project folder while the app is stopped. To restore, use **Settings → Restore a local backup** or upload a SQLite backup file there. A current snapshot is created before restoration. Restore replaces the database contents with the selected backup. Include `data/voices/` in a backup if you want to preserve offline speech; the WAV cache can be regenerated.
 
@@ -59,6 +60,6 @@ Practice audio cache keys include the word, model, speed, and volume. The browse
 
 ## Current scope
 
-The application stores all user data locally and is designed for one person on one Mac. Collections are independent, and imported files are not overwritten. The library table displays at most 500 rows at a time for responsiveness; use search to find words in larger collections.
+The application stores all user data locally and is designed for one person on one Mac. Collections are independent, and imported files are not overwritten. The Word Library displays every word in the selected collection alphabetically; search filters the full collection. Practice size is chosen as any positive number up to the words available in that practice set.
 # spelling
 # spelling

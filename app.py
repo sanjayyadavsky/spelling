@@ -93,12 +93,9 @@ def save_preferences(prefs):
 
 def snapshot_backup():
     if DB.exists():
-        target = BACKUPS / f"spelling_history_{datetime.now().strftime('%Y%m%d_%H%M%S')}.db"
+        target = BACKUPS / f"spelling_history_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex}.db"
         with connect() as con, sqlite3.connect(target) as out:
             con.backup(out)
-        backups = sorted(BACKUPS.glob("spelling_history_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
-        for old in backups[20:]:
-            old.unlink(missing_ok=True)
 
 
 WORD_RE = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)?(?:-[A-Za-z]+(?:['’][A-Za-z]+)?)*")
@@ -599,17 +596,18 @@ if page == "Dashboard":
             stats.append({"Collection": row["name"], "Total": t, "Practised": a, "Unpractised": u, "Mastered": m})
         st.dataframe(pd.DataFrame(stats), hide_index=True, use_container_width=True)
         st.bar_chart(pd.DataFrame(stats).set_index("Collection")[["Practised", "Mastered"]])
-    mistakes = db_df("SELECT w.spelling,COUNT(*) AS incorrect_attempts FROM attempts a JOIN words w ON w.id=a.word_id WHERE a.correct=0 GROUP BY w.id ORDER BY incorrect_attempts DESC,w.normalized LIMIT 8")
-    st.subheader("Words to revisit")
+    mistakes = db_df("SELECT w.spelling,COUNT(*) AS incorrect_attempts FROM attempts a JOIN words w ON w.id=a.word_id WHERE a.correct=0 GROUP BY w.id ORDER BY incorrect_attempts DESC,w.normalized")
+    st.subheader("Most frequently misspelled words")
     st.dataframe(mistakes, hide_index=True, use_container_width=True) if not mistakes.empty else st.caption("Mistakes will appear here after practice.")
-    recent = db_df("SELECT s.started_at,c.name collection,s.mode,s.status,s.total,COALESCE(SUM(sw.correct=1),0) correct,COALESCE(SUM(sw.correct=0),0) incorrect FROM sessions s JOIN collections c ON c.id=s.collection_id LEFT JOIN session_words sw ON sw.session_id=s.id AND sw.state='done' GROUP BY s.id ORDER BY s.started_at DESC LIMIT 5")
-    st.subheader("Recent sessions")
-    st.dataframe(recent, hide_index=True, use_container_width=True) if not recent.empty else st.caption("Your completed sessions will be listed here.")
+    history = db_df("SELECT s.started_at,c.name collection,s.mode,s.status,s.total,COALESCE(SUM(sw.correct=1),0) correct,COALESCE(SUM(sw.correct=0),0) incorrect FROM sessions s JOIN collections c ON c.id=s.collection_id LEFT JOIN session_words sw ON sw.session_id=s.id AND sw.state='done' GROUP BY s.id ORDER BY s.started_at DESC")
+    st.subheader("Practice history")
+    st.dataframe(history, hide_index=True, use_container_width=True) if not history.empty else st.caption("Your practice sessions will be listed here.")
 
 elif page == "Word Library":
     st.header("Word Library")
     st.caption("Preferred format: UTF-8 TXT with one word per line. Spaces and commas also separate words. CSV imports use the column named 'word'; meaning, example, and category columns are ignored.")
     uploaded = st.file_uploader("Choose TXT, CSV, or DOCX files", type=["txt", "csv", "docx"], accept_multiple_files=True)
+    st.caption("The app has no word-count or selected-file-count cap. Streamlit limits each upload to 200 MB by default (configurable); files over the active platform limit are blocked before import.")
     prepared = []
     for file_index, f in enumerate(uploaded or []):
         payload = f.getvalue()
@@ -659,7 +657,13 @@ elif page == "Word Library":
                     target.write_bytes(item["payload"])
                     with connect() as con:
                         con.execute("UPDATE collections SET source=? WHERE id=?", (str(Path("words") / target.name), cid))
-                    st.success(f"Imported {count:,} unique words into {safe_name}. Original file preserved in data/words/.")
+                    duplicate_count = item["report"]["total_extracted"] - item["report"]["unique_count"]
+                    excluded_count = item["report"]["unique_count"] - len(parsed_words)
+                    st.success(
+                        f"Import complete: {count:,} words saved to **{safe_name}**; "
+                        f"{duplicate_count:,} duplicate entries skipped and {excluded_count:,} reviewed entries excluded. "
+                        "The full collection is available below and for practice. Original file preserved in data/words/."
+                    )
                 except Exception as exc:
                     st.error(f"Could not import {item['name']}: {exc}")
             st.rerun()
@@ -739,10 +743,10 @@ elif page == "Word Library":
             with connect() as con:
                 q = st.text_input("Search words", key="library_search").strip()
                 if q:
-                    words_df = pd.read_sql_query("SELECT id,spelling FROM words WHERE collection_id=? AND spelling LIKE ? ORDER BY normalized LIMIT 500", con, params=(cid, f"%{q}%"))
+                    words_df = pd.read_sql_query("SELECT id,spelling FROM words WHERE collection_id=? AND spelling LIKE ? ORDER BY normalized", con, params=(cid, f"%{q}%"))
                 else:
-                    words_df = pd.read_sql_query("SELECT id,spelling FROM words WHERE collection_id=? ORDER BY normalized LIMIT 500", con, params=(cid,))
-            st.caption(f"Showing up to 500 of {int(frame.loc[frame.id==cid,'word_count'].iloc[0]):,} words, alphabetically.")
+                    words_df = pd.read_sql_query("SELECT id,spelling FROM words WHERE collection_id=? ORDER BY normalized", con, params=(cid,))
+            st.caption(f"Showing all {len(words_df):,} matching words alphabetically.")
             st.dataframe(words_df.rename(columns={"spelling":"Word"}), hide_index=True, use_container_width=True)
             with st.expander("Add or edit a word"):
                 old = st.selectbox("Existing word to edit (or choose Add new)", ["Add new"] + words_df["spelling"].tolist(), key="edit_choice")
@@ -800,11 +804,11 @@ elif page == "Start Practice":
                     latest_sid = None if mistake_scope == "All historical mistakes" else (latest_row.iloc[0,0] if not latest_row.empty else "none")
             pool = candidates(cid, inner_mode, letters, latest_sid)
             st.caption(f"Available words: {len(pool):,}")
-            if mode == "Custom Practice":
-                size_option = st.selectbox("Session size", [20,50,100,200,500,"Custom number"], index=[20,50,100,200,500].index(prefs["default_size"]) if prefs["default_size"] in [20,50,100,200,500] else 0)
-                requested = st.number_input("Custom number of words", min_value=1, max_value=max(1,len(pool)), value=min(max(1,prefs["default_size"]),max(1,len(pool))) ) if size_option == "Custom number" else int(size_option)
-            else:
-                requested = st.number_input("Number of words", min_value=1, max_value=max(1,len(pool)), value=min(max(1,prefs["default_size"]),max(1,len(pool))))
+            requested = st.number_input(
+                "Words in this session", min_value=1, max_value=max(1, len(pool)),
+                value=min(max(1, int(prefs["default_size"])), max(1, len(pool))),
+                help="Choose any number up to the words available in this practice set. No words are duplicated to fill a session.",
+            )
             if st.button("Begin practice", type="primary", disabled=not pool):
                 if mode == "All Words": pool = candidates(cid,"All Words")
                 if mode == "Previous Mistakes": pool = candidates(cid,"Previous Mistakes",latest_sid=latest_sid)
@@ -927,9 +931,9 @@ else:
         repeat_word_twice = st.checkbox("Repeat each word twice with a short pause", bool(prefs.get("repeat_word_twice", False)))
         delay = st.slider("Delay before automatic playback (seconds)", 0.0, 3.0, float(prefs["delay"]), 0.1)
         st.markdown("**Default accent:** American English (en_US)")
-        default_size = st.selectbox("Default practice size", [20,50,100,200,500], index=[20,50,100,200,500].index(prefs["default_size"]) if prefs["default_size"] in [20,50,100,200,500] else 0)
+        default_size = st.number_input("Default practice size", min_value=1, value=max(1, int(prefs["default_size"])), help="Any positive number is allowed; a session uses no more than the words available in its selected practice set.")
         order = st.selectbox("Question order", ["Random","Sequential"], index=["Random","Sequential"].index(prefs["order"]))
-        mastery_sessions = st.number_input("Correct answers in separate sessions to master a word", min_value=2, max_value=10, value=int(prefs["mastery_sessions"]))
+        mastery_sessions = st.number_input("Correct answers in separate sessions to master a word", min_value=2, value=int(prefs["mastery_sessions"]))
         theme = st.selectbox("Theme", ["Light","Dark"], index=["Light","Dark"].index(prefs["theme"]))
         font_size = st.slider("Font size", 14, 24, int(prefs["font_size"]))
         if st.form_submit_button("Save settings", type="primary"):
@@ -965,5 +969,5 @@ else:
         snapshot_backup()
         with sqlite3.connect(temp) as src, connect() as dst: src.backup(dst)
         temp.unlink(missing_ok=True); st.success("Uploaded database restored."); st.rerun()
-    st.caption("Automatic database snapshots are created before each practice answer and before restoring a backup; the 20 newest snapshots are kept.")
+    st.caption("Automatic database snapshots are created before each practice answer and before restoring a backup. All snapshots are retained; available disk space is the only storage limit.")
 
